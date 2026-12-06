@@ -92,7 +92,11 @@ except Exception:
 
 try:
     with engine.connect() as conn:
-        conn.execute(text("ALTER TABLE projects ADD COLUMN updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"))
+        if engine.dialect.name == "sqlite":
+            conn.execute(text("ALTER TABLE projects ADD COLUMN updated_at DATETIME NULL"))
+            conn.execute(text("UPDATE projects SET updated_at = COALESCE(created_at, CURRENT_TIMESTAMP) WHERE updated_at IS NULL"))
+        else:
+            conn.execute(text("ALTER TABLE projects ADD COLUMN updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"))
         conn.commit()
 except Exception:
     pass
