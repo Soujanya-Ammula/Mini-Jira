@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { FiUser, FiMail, FiLock, FiEye, FiEyeOff, FiPlay, FiArrowRight } from 'react-icons/fi';
-import { FcGoogle } from 'react-icons/fc';
 import { authService } from '../services/api';
 import TermsModal from '../components/TermsModal';
 
@@ -274,21 +273,6 @@ export default function Register() {
               >
                 <span>{loading ? 'Creating...' : 'Create account'}</span>
                 <FiArrowRight className="text-sm" />
-              </button>
-
-              <div className="flex items-center gap-3 my-2">
-                <div className="h-px bg-slate-700/60 flex-1"></div>
-                <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">OR</span>
-                <div className="h-px bg-slate-700/60 flex-1"></div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => alert('Single Sign-On is configured through your organization admin.')}
-                className="w-full py-2.5 bg-white text-slate-900 font-bold text-xs rounded-2xl hover:bg-slate-100 flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
-              >
-                <FcGoogle className="text-base" />
-                <span>Continue with Google</span>
               </button>
             </form>
 

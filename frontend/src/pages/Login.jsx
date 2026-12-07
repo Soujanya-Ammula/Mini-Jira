@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { FiMail, FiLock, FiEye, FiEyeOff, FiPlay, FiArrowRight } from 'react-icons/fi';
-import { FcGoogle } from 'react-icons/fc';
 import { authService } from '../services/api';
 import TermsModal from '../components/TermsModal';
 
@@ -13,6 +12,7 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
+  const [forgotNotice, setForgotNotice] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -220,14 +220,19 @@ export default function Login() {
                   </button>
                 </div>
                 <div className="text-right mt-1.5">
-                  <a 
-                    href="#forgot" 
-                    onClick={(e) => { e.preventDefault(); alert('Please ask your Workspace Admin to reset your password.'); }} 
-                    className="text-[11px] text-sky-400 hover:text-sky-300 font-medium transition"
+                  <button
+                    type="button"
+                    onClick={() => setForgotNotice((prev) => !prev)}
+                    className="text-[11px] text-sky-400 hover:text-sky-300 font-medium transition cursor-pointer"
                   >
                     Forgot Password?
-                  </a>
+                  </button>
                 </div>
+                {forgotNotice && (
+                  <div className="mt-2 p-2.5 bg-blue-500/15 border border-blue-400/30 rounded-xl text-[11px] text-sky-200 leading-relaxed">
+                    Please contact your workspace administrator to reset your account password.
+                  </div>
+                )}
               </div>
 
               {/* Action Button: Login Now */}
@@ -238,23 +243,6 @@ export default function Login() {
               >
                 <span>{loading ? 'Logging in...' : 'Login now'}</span>
                 <FiArrowRight className="text-sm" />
-              </button>
-
-              {/* Divider */}
-              <div className="flex items-center gap-3 my-3">
-                <div className="h-px bg-slate-700/60 flex-1"></div>
-                <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">OR</span>
-                <div className="h-px bg-slate-700/60 flex-1"></div>
-              </div>
-
-              {/* Google Button */}
-              <button
-                type="button"
-                onClick={() => alert('Single Sign-On is configured through your organization admin.')}
-                className="w-full py-3 bg-white text-slate-900 font-bold text-xs rounded-2xl hover:bg-slate-100 flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
-              >
-                <FcGoogle className="text-base" />
-                <span>Continue with Google</span>
               </button>
             </form>
 

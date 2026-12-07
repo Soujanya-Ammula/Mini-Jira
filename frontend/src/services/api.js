@@ -1,4 +1,4 @@
-const API_URL = 'http://127.0.0.1:8000';
+const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
 export const authService = {
   getToken() {
@@ -33,6 +33,15 @@ export const authService = {
         const errorData = await response.json().catch(() => ({}));
         const errorMessage = errorData.detail || `Server returned error (${response.status})`;
         throw new Error(errorMessage);
+      }
+
+      if (response.status === 204) {
+        return null;
+      }
+
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        return null;
       }
 
       return response.json();
@@ -195,6 +204,22 @@ export const tasksService = {
 export const dashboardService = {
   async getStats() {
     return authService.request('/api/dashboard/stats');
+  },
+};
+
+export const performanceService = {
+  async getSummary() {
+    return authService.request('/api/performance/summary');
+  },
+
+  async awardPoints(payload) {
+    return authService.request('/api/performance/award', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
   },
 };
 
