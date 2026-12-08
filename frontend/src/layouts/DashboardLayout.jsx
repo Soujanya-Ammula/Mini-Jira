@@ -18,6 +18,7 @@ import {
   FiLayers,
 } from 'react-icons/fi';
 import { authService, organizationsService, projectsService, tasksService } from '../services/api';
+import HighlightText from '../components/HighlightText';
 
 export default function DashboardLayout() {
   const navigate = useNavigate();
@@ -213,24 +214,30 @@ export default function DashboardLayout() {
     .filter(Boolean)
     .slice(0, 8);
 
-  // Live search results
+  // Live search results (matches Project Name/ID and Task Title/ID)
   const q = searchQuery.trim().toLowerCase();
+  const projectKeyById = Object.fromEntries(sidebarProjects.map((p) => [p.id, p.key]));
   const matchedProjects = q
     ? sidebarProjects
         .filter(
           (p) =>
             p.name.toLowerCase().includes(q) ||
-            (p.key && p.key.toLowerCase().includes(q))
+            (p.key && p.key.toLowerCase().includes(q)) ||
+            String(p.id).includes(q)
         )
-        .slice(0, 4)
+        .slice(0, 5)
     : [];
   const matchedTasks = q
     ? allTasks
-        .filter(
-          (t) =>
+        .filter((t) => {
+          const issueKey = `${projectKeyById[t.project_id] || 'PRJ'}-${t.id}`.toLowerCase();
+          return (
             t.title.toLowerCase().includes(q) ||
-            (t.description && t.description.toLowerCase().includes(q))
-        )
+            (t.description && t.description.toLowerCase().includes(q)) ||
+            issueKey.includes(q) ||
+            String(t.id).includes(q)
+          );
+        })
         .slice(0, 5)
     : [];
 
@@ -516,13 +523,15 @@ export default function DashboardLayout() {
                             onClick={() => {
                               setSearchFocused(false);
                               setSearchQuery('');
-                              navigate(`/tasks?project=${p.id}`);
+                              navigate(`/projects?highlight=${p.id}`);
                             }}
-                            className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-slate-50 flex items-center justify-between text-xs cursor-pointer"
+                            className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-blue-50/70 flex items-center justify-between gap-2 text-xs cursor-pointer transition"
                           >
-                            <span className="font-semibold text-slate-800 truncate">{p.name}</span>
-                            <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">
-                              {p.key}
+                            <span className="font-semibold text-slate-800 truncate">
+                              <HighlightText text={p.name} query={searchQuery} />
+                            </span>
+                            <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded shrink-0">
+                              <HighlightText text={p.key} query={searchQuery} />
                             </span>
                           </button>
                         ))}
@@ -534,23 +543,33 @@ export default function DashboardLayout() {
                         <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                           Tasks
                         </div>
-                        {matchedTasks.map((t) => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => {
-                              setSearchFocused(false);
-                              setSearchQuery('');
-                              navigate(`/tasks?project=${t.project_id}`);
-                            }}
-                            className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-slate-50 flex items-center justify-between gap-2 text-xs cursor-pointer"
-                          >
-                            <span className="font-medium text-slate-800 truncate">{t.title}</span>
-                            <span className="text-[10px] capitalize text-slate-500 shrink-0">
-                              {t.status.replace('_', ' ')}
-                            </span>
-                          </button>
-                        ))}
+                        {matchedTasks.map((t) => {
+                          const issueKey = `${projectKeyById[t.project_id] || 'PRJ'}-${t.id}`;
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => {
+                                setSearchFocused(false);
+                                setSearchQuery('');
+                                navigate(`/tasks?project=${t.project_id}&highlight=${t.id}`);
+                              }}
+                              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-blue-50/70 flex items-center justify-between gap-2 text-xs cursor-pointer transition"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-medium text-slate-800 truncate">
+                                  <HighlightText text={t.title} query={searchQuery} />
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  <HighlightText text={issueKey} query={searchQuery} />
+                                </div>
+                              </div>
+                              <span className="text-[10px] capitalize text-slate-500 shrink-0">
+                                {t.status.replace('_', ' ')}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </>

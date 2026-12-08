@@ -12,23 +12,20 @@ from app.auth.security import RoleChecker, get_current_user
 
 router = APIRouter(prefix="/api/projects", tags=["Projects Management"])
 
-def generate_project_key(name: str, db: Session) -> str:
-    # Generate clean acronym or 3-4 letters
-    words = re.findall(r"[A-Za-z0-9]+", name)
-    if len(words) >= 3:
-        base_key = "".join(w[0] for w in words[:4]).upper()
-    elif len(words) == 2:
-        base_key = (words[0][:2] + words[1][:2]).upper()
-    elif words:
-        base_key = words[0][:3].upper() if len(words[0]) >= 3 else words[0].upper().ljust(3, "X")
-    else:
-        base_key = "PRJ"
+def generate_sequential_project_key(db: Session) -> str:
+    """Auto-assign sequential project IDs: PRJ-001, PRJ-002, PRJ-003, ..."""
+    existing_keys = [row[0] for row in db.query(Project.key).all()]
+    max_num = 0
+    for key in existing_keys:
+        match = re.match(r"^PRJ-(\d+)$", (key or "").upper())
+        if match:
+            max_num = max(max_num, int(match.group(1)))
 
-    candidate = base_key
-    counter = 1
+    next_num = max_num + 1
+    candidate = f"PRJ-{next_num:03d}"
     while db.query(Project).filter(Project.key == candidate).first():
-        candidate = f"{base_key}{counter}"
-        counter += 1
+        next_num += 1
+        candidate = f"PRJ-{next_num:03d}"
     return candidate
 
 @router.get("", response_model=List[ProjectResponse])
@@ -72,17 +69,17 @@ def create_project(
             detail="Project owner user not found."
         )
 
-    # Key generation or validation
-    if project_in.key:
+    # Always auto-assign sequential project ID by default if not explicitly provided
+    if project_in.key and project_in.key.strip():
         final_key = project_in.key.strip().upper()
         existing = db.query(Project).filter(Project.key == final_key).first()
         if existing:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"A project with key '{final_key}' already exists."
+                detail=f"A project with ID '{final_key}' already exists."
             )
     else:
-        final_key = generate_project_key(project_in.name, db)
+        final_key = generate_sequential_project_key(db)
 
     # Attach to first workspace if not provided
     ws_id = project_in.workspace_id

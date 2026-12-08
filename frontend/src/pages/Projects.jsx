@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { 
   FiPlus, 
   FiEdit2, 
@@ -10,16 +11,26 @@ import {
   FiClock, 
   FiCheckCircle, 
   FiAlertCircle, 
-  FiX 
+  FiX,
+  FiSearch
 } from 'react-icons/fi';
 import { projectsService, usersService, authService, reviewsService } from '../services/api';
+import HighlightText from '../components/HighlightText';
 
 export default function Projects() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [projects, setProjects] = useState([]);
   const [users, setUsers] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // Search & Highlight State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [highlightedProjectId, setHighlightedProjectId] = useState(null);
+  const searchBoxRef = useRef(null);
+  const projectRefs = useRef({});
 
   // Project Modal State
   const [modalOpen, setModalOpen] = useState(false);
@@ -54,6 +65,29 @@ export default function Projects() {
 
   useEffect(() => {
     fetchData();
+  }, []);
+
+  useEffect(() => {
+    const highlightParam = searchParams.get('highlight');
+    if (highlightParam && projects.length > 0) {
+      const idNum = parseInt(highlightParam, 10);
+      if (!Number.isNaN(idNum)) {
+        setHighlightedProjectId(idNum);
+        setTimeout(() => {
+          projectRefs.current[idNum]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+      }
+    }
+  }, [searchParams, projects]);
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target)) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
   const fetchData = async () => {
@@ -120,7 +154,7 @@ export default function Projects() {
 
     const payload = {
       name: formName,
-      key: formKey ? formKey.trim().toUpperCase() : null,
+      key: editingProject ? editingProject.key : null,
       description: formDescription,
       category: formCategory,
       priority: formPriority,
@@ -326,6 +360,30 @@ export default function Projects() {
   const isManagerOrAdmin = currentUser?.role === 'admin' || currentUser?.role === 'manager';
   const isAdmin = currentUser?.role === 'admin';
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredProjects = normalizedQuery
+    ? projects.filter(
+        (p) =>
+          p.name.toLowerCase().includes(normalizedQuery) ||
+          (p.key && p.key.toLowerCase().includes(normalizedQuery)) ||
+          (p.category && p.category.toLowerCase().includes(normalizedQuery)) ||
+          (p.description && p.description.toLowerCase().includes(normalizedQuery)) ||
+          String(p.id).includes(normalizedQuery)
+      )
+    : projects;
+
+  const projectRecommendations = normalizedQuery ? filteredProjects.slice(0, 6) : [];
+
+  const handleSelectRecommendation = (proj) => {
+    setSearchQuery(proj.name);
+    setSearchFocused(false);
+    setHighlightedProjectId(proj.id);
+    setSearchParams({ highlight: String(proj.id) });
+    setTimeout(() => {
+      projectRefs.current[proj.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
@@ -359,19 +417,101 @@ export default function Projects() {
         </div>
       )}
 
+      {/* Search Bar with Live Recommendations */}
+      {projects.length > 0 && (
+        <div ref={searchBoxRef} className="relative max-w-md">
+          <div className="flex items-center gap-2.5 bg-white border border-slate-200 focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 px-3.5 py-2.5 rounded-2xl shadow-2xs transition">
+            <FiSearch className="w-4 h-4 text-slate-400 shrink-0" />
+            <input
+              type="text"
+              value={searchQuery}
+              onFocus={() => setSearchFocused(true)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchFocused(true);
+                if (!e.target.value.trim()) setHighlightedProjectId(null);
+              }}
+              placeholder="Search project by name or ID (e.g. PRJ-001)..."
+              className="w-full bg-transparent outline-none text-xs text-slate-800 placeholder-slate-400 font-medium"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setHighlightedProjectId(null);
+                  setSearchParams({});
+                }}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                title="Clear search"
+              >
+                <FiX className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {searchFocused && normalizedQuery && (
+            <div className="absolute left-0 right-0 top-12 bg-white rounded-2xl border border-slate-200 shadow-xl p-2 z-40 max-h-72 overflow-y-auto">
+              <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Matching Projects ({filteredProjects.length})
+              </div>
+              {projectRecommendations.length === 0 ? (
+                <div className="p-3 text-center text-xs text-slate-400">
+                  No projects found matching &ldquo;{searchQuery}&rdquo;
+                </div>
+              ) : (
+                projectRecommendations.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => handleSelectRecommendation(p)}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-blue-50/70 flex items-center justify-between gap-2 text-xs transition cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-900 truncate">
+                        <HighlightText text={p.name} query={searchQuery} />
+                      </div>
+                      <div className="text-[10px] text-slate-400">{p.category || 'Software'}</div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-600 border border-blue-200/70 text-[10px] font-bold shrink-0">
+                      <HighlightText text={p.key} query={searchQuery} />
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Projects Grid */}
-      {projects.length === 0 ? (
+      {filteredProjects.length === 0 ? (
         <div className="flex flex-col items-center justify-center min-h-[300px] border-2 border-dashed border-slate-200 bg-white/70 rounded-3xl p-8 text-center space-y-4">
           <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center text-2xl shadow-xs">
             <FiFolder />
           </div>
-          <h3 className="text-xl font-bold text-slate-900">No Projects</h3>
+          <h3 className="text-xl font-bold text-slate-900">
+            {normalizedQuery ? 'No Matching Projects' : 'No Projects'}
+          </h3>
           <p className="text-slate-500 text-sm max-w-sm">
-            {isManagerOrAdmin 
-              ? 'Get started by creating your first workspace project to begin organizing task streams.' 
-              : 'There are currently no projects in this workspace. Ask an administrator or manager to create one.'}
+            {normalizedQuery
+              ? `No projects matched "${searchQuery}". Try another project name or ID.`
+              : isManagerOrAdmin
+                ? 'Get started by creating your first workspace project to begin organizing task streams.'
+                : 'There are currently no projects in this workspace. Ask an administrator or manager to create one.'}
           </p>
-          {isManagerOrAdmin && (
+          {normalizedQuery ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setHighlightedProjectId(null);
+              }}
+              className="px-4 py-2 bg-slate-900 text-white text-xs font-semibold rounded-xl cursor-pointer"
+            >
+              Clear Search
+            </button>
+          ) : isManagerOrAdmin && (
             <button
               onClick={handleOpenAddModal}
               className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-xl transition shadow-md shadow-blue-500/20 cursor-pointer"
@@ -382,20 +522,32 @@ export default function Projects() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {projects.map((p) => (
+          {filteredProjects.map((p) => {
+            const isHighlighted = highlightedProjectId === p.id;
+            return (
             <div 
-              key={p.id} 
-              className="bg-white p-6 rounded-3xl border border-slate-200/80 hover:border-blue-200 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between space-y-4 group"
+              key={p.id}
+              ref={(el) => { projectRefs.current[p.id] = el; }}
+              className={`p-6 rounded-3xl border transition-all duration-200 flex flex-col justify-between space-y-4 group ${
+                isHighlighted
+                  ? 'bg-blue-50/40 border-blue-500 ring-2 ring-blue-500/30 shadow-lg'
+                  : 'bg-white border-slate-200/80 hover:border-blue-200 shadow-xs hover:shadow-md'
+              }`}
             >
               <div className="space-y-3">
                 <div className="flex justify-between items-start">
                   <div className="flex items-center gap-2">
                     <span className="inline-flex items-center px-3 py-1 rounded-xl bg-blue-50 text-blue-600 border border-blue-200/60 text-xs font-bold uppercase tracking-wider">
-                      {p.key}
+                      <HighlightText text={p.key} query={searchQuery} />
                     </span>
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-semibold">
                       {p.category || 'Software'}
                     </span>
+                    {isHighlighted && (
+                      <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold">
+                        Found
+                      </span>
+                    )}
                   </div>
                   {isManagerOrAdmin && (
                     <div className="flex gap-1">
@@ -420,7 +572,9 @@ export default function Projects() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                    <h3 className="text-lg font-bold text-slate-900 group-hover:text-blue-600 transition">{p.name}</h3>
+                    <h3 className="text-lg font-bold text-slate-900 group-hover:text-blue-600 transition">
+                      <HighlightText text={p.name} query={searchQuery} />
+                    </h3>
                     {p.priority && (
                       <span className={`text-[10px] uppercase font-extrabold px-2 py-0.5 rounded-full border ${
                         p.priority === 'critical' ? 'bg-rose-50 text-rose-600 border-rose-200' :
@@ -466,7 +620,8 @@ export default function Projects() {
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -514,17 +669,11 @@ export default function Projects() {
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
-                    Key (Auto if blank)
+                    Project ID
                   </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. MBA"
-                    value={formKey}
-                    onChange={(e) => setFormKey(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-slate-50/70 border border-slate-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-blue-500/15 focus:border-blue-500 focus:bg-white text-slate-900 uppercase transition"
-                    maxLength={10}
-                    disabled={!!editingProject}
-                  />
+                  <div className="w-full px-3 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center justify-center">
+                    {editingProject ? formKey : 'Auto (PRJ-###)'}
+                  </div>
                 </div>
               </div>
 

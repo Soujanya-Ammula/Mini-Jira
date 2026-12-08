@@ -66,10 +66,13 @@ def create_task(
             detail="Only managers and administrators are authorized to set task deadlines."
         )
 
+    # Managers always create tasks in 'todo' status; developers update progress
+    initial_status = "todo" if current_user.role == "manager" else task_in.status.lower()
+
     task = Task(
         title=task_in.title,
         description=task_in.description,
-        status=task_in.status.lower(),
+        status=initial_status,
         priority=task_in.priority.lower(),
         project_id=task_in.project_id,
         assignee_id=task_in.assignee_id,
@@ -108,7 +111,13 @@ def update_task(
     if task_in.description is not None:
         task.description = task_in.description
     if task_in.status is not None:
-        task.status = task_in.status.lower()
+        new_status = task_in.status.lower()
+        if new_status != task.status and current_user.role == "manager":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Managers cannot change task status. Only developers can move tasks to On Progress or Completed."
+            )
+        task.status = new_status
     if task_in.priority is not None:
         task.priority = task_in.priority.lower()
     if task_in.assignee_id is not None:

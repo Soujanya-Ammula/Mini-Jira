@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   FiPlus,
@@ -11,8 +11,10 @@ import {
   FiCheckCircle,
   FiTrash2,
   FiAlertCircle,
+  FiSearch,
 } from 'react-icons/fi';
 import { tasksService, projectsService, usersService, authService } from '../services/api';
+import HighlightText from '../components/HighlightText';
 
 const PRIORITY_WEIGHT = { high: 0, medium: 1, low: 2 };
 
@@ -24,6 +26,11 @@ export default function Tasks() {
   const [currentUser, setCurrentUser] = useState(null);
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [highlightedTaskId, setHighlightedTaskId] = useState(null);
+  const searchBoxRef = useRef(null);
+  const taskRefs = useRef({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('board'); // overview, board, timeline
@@ -42,10 +49,33 @@ export default function Tasks() {
   const [formSubmitting, setFormSubmitting] = useState(false);
 
   const projectParam = searchParams.get('project');
+  const highlightParam = searchParams.get('highlight');
 
   useEffect(() => {
     initPage();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (highlightParam && tasks.length > 0) {
+      const idNum = parseInt(highlightParam, 10);
+      if (!Number.isNaN(idNum)) {
+        setHighlightedTaskId(idNum);
+        setTimeout(() => {
+          taskRefs.current[idNum]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+      }
+    }
+  }, [highlightParam, tasks]);
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target)) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
   useEffect(() => {
@@ -110,6 +140,7 @@ export default function Tasks() {
   };
 
   const isManagerOrAdmin = currentUser?.role === 'admin' || currentUser?.role === 'manager';
+  const isManager = currentUser?.role === 'manager';
 
   const handleOpenAddModal = (defaultStatus = 'todo') => {
     if (!selectedProjectId) return;
@@ -119,7 +150,7 @@ export default function Tasks() {
     setFormProjectId(selectedProjectId);
     setFormAssigneeId('');
     setFormPriority('medium');
-    setFormStatus(defaultStatus);
+    setFormStatus(isManager ? 'todo' : defaultStatus);
     setFormDeadline('');
     setFormError('');
     setModalOpen(true);
@@ -150,8 +181,14 @@ export default function Tasks() {
         project_id: parseInt(formProjectId, 10),
         assignee_id: formAssigneeId ? parseInt(formAssigneeId, 10) : editingTask ? 0 : null,
         priority: formPriority,
-        status: formStatus,
       };
+
+      // Managers always create tasks in 'todo' and cannot change status on edit
+      if (!editingTask) {
+        payload.status = isManager ? 'todo' : formStatus;
+      } else if (!isManager) {
+        payload.status = formStatus;
+      }
 
       // Only include deadline for managers/admins so developers never get 403 when editing tasks
       if (isManagerOrAdmin) {
@@ -200,10 +237,51 @@ export default function Tasks() {
 
   const selectedProject = projects.find((p) => String(p.id) === String(selectedProjectId));
 
-  const filteredTasks =
-    priorityFilter === 'all'
-      ? tasks
-      : tasks.filter((t) => t.priority === priorityFilter);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredTasks = tasks.filter((t) => {
+    if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
+    if (!normalizedQuery) return true;
+    const issueKey = `${selectedProject?.key || 'PRJ'}-${t.id}`.toLowerCase();
+    return (
+      t.title.toLowerCase().includes(normalizedQuery) ||
+      (t.description && t.description.toLowerCase().includes(normalizedQuery)) ||
+      issueKey.includes(normalizedQuery) ||
+      String(t.id).includes(normalizedQuery) ||
+      (t.assignee && t.assignee.full_name.toLowerCase().includes(normalizedQuery))
+    );
+  });
+
+  const recommendedTasks = normalizedQuery ? filteredTasks.slice(0, 5) : [];
+  const recommendedProjects = normalizedQuery
+    ? projects
+        .filter(
+          (p) =>
+            p.name.toLowerCase().includes(normalizedQuery) ||
+            (p.key && p.key.toLowerCase().includes(normalizedQuery))
+        )
+        .slice(0, 4)
+    : [];
+
+  const handleSelectTaskRec = (t) => {
+    setSearchQuery(t.title);
+    setSearchFocused(false);
+    setHighlightedTaskId(t.id);
+    setSearchParams({ project: String(selectedProjectId), highlight: String(t.id) });
+    setTimeout(() => {
+      taskRefs.current[t.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  };
+
+  const handleSelectProjectRec = (p) => {
+    setSearchFocused(false);
+    setSearchQuery('');
+    setHighlightedTaskId(null);
+    setSelectedProjectId(String(p.id));
+    setSearchParams({ project: String(p.id) });
+    setLoading(true);
+    fetchTasks(p.id);
+  };
 
   const getColumnTasks = (status) =>
     filteredTasks
@@ -298,6 +376,99 @@ export default function Tasks() {
           </div>
         )}
       </div>
+
+      {/* Search Bar with Live Recommendations */}
+      {projects.length > 0 && (
+        <div ref={searchBoxRef} className="relative max-w-md">
+          <div className="flex items-center gap-2.5 bg-white border border-slate-200 focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 px-3.5 py-2.5 rounded-2xl shadow-2xs transition">
+            <FiSearch className="w-4 h-4 text-slate-400 shrink-0" />
+            <input
+              type="text"
+              value={searchQuery}
+              onFocus={() => setSearchFocused(true)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchFocused(true);
+                if (!e.target.value.trim()) setHighlightedTaskId(null);
+              }}
+              placeholder="Search tasks or projects by name or ID..."
+              className="w-full bg-transparent outline-none text-xs text-slate-800 placeholder-slate-400 font-medium"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setHighlightedTaskId(null);
+                  setSearchParams(selectedProjectId ? { project: String(selectedProjectId) } : {});
+                }}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                title="Clear search"
+              >
+                <FiX className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {searchFocused && normalizedQuery && (
+            <div className="absolute left-0 right-0 top-12 bg-white rounded-2xl border border-slate-200 shadow-xl p-2 z-40 max-h-72 overflow-y-auto space-y-2">
+              {recommendedTasks.length === 0 && recommendedProjects.length === 0 ? (
+                <div className="p-3 text-center text-xs text-slate-400">
+                  No tasks or projects found matching &ldquo;{searchQuery}&rdquo;
+                </div>
+              ) : (
+                <>
+                  {recommendedTasks.length > 0 && (
+                    <div>
+                      <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Tasks in {selectedProject?.key}
+                      </div>
+                      {recommendedTasks.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => handleSelectTaskRec(t)}
+                          className="w-full text-left px-3 py-2 rounded-xl hover:bg-blue-50/70 flex items-center justify-between gap-2 text-xs transition cursor-pointer"
+                        >
+                          <span className="font-semibold text-slate-900 truncate">
+                            <HighlightText text={t.title} query={searchQuery} />
+                          </span>
+                          <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded shrink-0">
+                            <HighlightText text={`${selectedProject?.key}-${t.id}`} query={searchQuery} />
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {recommendedProjects.length > 0 && (
+                    <div>
+                      <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Switch Project
+                      </div>
+                      {recommendedProjects.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => handleSelectProjectRec(p)}
+                          className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-50 flex items-center justify-between gap-2 text-xs transition cursor-pointer"
+                        >
+                          <span className="font-medium text-slate-800 truncate">
+                            <HighlightText text={p.name} query={searchQuery} />
+                          </span>
+                          <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
+                            <HighlightText text={p.key} query={searchQuery} />
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Tab Navigation: Overview, Board, Timeline */}
       {projects.length > 0 && (
@@ -504,9 +675,12 @@ export default function Tasks() {
             dotClass="bg-rose-500"
             tasks={getColumnTasks('todo')}
             projectKey={selectedProject?.key}
+            searchQuery={searchQuery}
+            highlightedTaskId={highlightedTaskId}
+            taskRefs={taskRefs}
             onAdd={() => handleOpenAddModal('todo')}
             onEdit={handleOpenEditModal}
-            onMoveRight={(t) => handleMoveStatus(t, 'in_progress')}
+            onMoveRight={isManager ? null : (t) => handleMoveStatus(t, 'in_progress')}
             getInitials={getInitials}
           />
 
@@ -516,10 +690,13 @@ export default function Tasks() {
             dotClass="bg-amber-400"
             tasks={getColumnTasks('in_progress')}
             projectKey={selectedProject?.key}
-            onAdd={() => handleOpenAddModal('in_progress')}
+            searchQuery={searchQuery}
+            highlightedTaskId={highlightedTaskId}
+            taskRefs={taskRefs}
+            onAdd={isManager ? null : () => handleOpenAddModal('in_progress')}
             onEdit={handleOpenEditModal}
-            onMoveLeft={(t) => handleMoveStatus(t, 'todo')}
-            onMoveRight={(t) => handleMoveStatus(t, 'done')}
+            onMoveLeft={isManager ? null : (t) => handleMoveStatus(t, 'todo')}
+            onMoveRight={isManager ? null : (t) => handleMoveStatus(t, 'done')}
             getInitials={getInitials}
           />
 
@@ -529,9 +706,12 @@ export default function Tasks() {
             dotClass="bg-emerald-500"
             tasks={getColumnTasks('done')}
             projectKey={selectedProject?.key}
-            onAdd={() => handleOpenAddModal('done')}
+            searchQuery={searchQuery}
+            highlightedTaskId={highlightedTaskId}
+            taskRefs={taskRefs}
+            onAdd={isManager ? null : () => handleOpenAddModal('done')}
             onEdit={handleOpenEditModal}
-            onMoveLeft={(t) => handleMoveStatus(t, 'in_progress')}
+            onMoveLeft={isManager ? null : (t) => handleMoveStatus(t, 'in_progress')}
             getInitials={getInitials}
           />
         </div>
@@ -610,12 +790,13 @@ export default function Tasks() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Status
+                    Status {isManager && <span className="text-[10px] font-normal text-slate-400">(Developers only)</span>}
                   </label>
                   <select
                     value={formStatus}
                     onChange={(e) => setFormStatus(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold outline-none bg-white"
+                    disabled={isManager}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold outline-none bg-white disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed"
                   >
                     <option value="todo">Todo</option>
                     <option value="in_progress">On Progress</option>
@@ -749,7 +930,7 @@ function getDeadlineBadge(deadlineStr, status) {
   };
 }
 
-function KanbanColumn({ title, dotClass, tasks, projectKey, onAdd, onEdit, onMoveLeft, onMoveRight, getInitials }) {
+function KanbanColumn({ title, dotClass, tasks, projectKey, searchQuery, highlightedTaskId, taskRefs, onAdd, onEdit, onMoveLeft, onMoveRight, getInitials }) {
   return (
     <div className="space-y-4">
       <div className="flex justify-between items-center px-1">
@@ -758,14 +939,16 @@ function KanbanColumn({ title, dotClass, tasks, projectKey, onAdd, onEdit, onMov
           <h3 className="text-sm font-bold text-slate-900">{title}</h3>
           <span className="text-xs font-semibold text-slate-400 tabular-nums">({tasks.length})</span>
         </div>
-        <button
-          type="button"
-          onClick={onAdd}
-          className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-200 rounded-md transition cursor-pointer"
-          title={`Add task to ${title}`}
-        >
-          <FiPlus />
-        </button>
+        {onAdd && (
+          <button
+            type="button"
+            onClick={onAdd}
+            className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-200 rounded-md transition cursor-pointer"
+            title={`Add task to ${title}`}
+          >
+            <FiPlus />
+          </button>
+        )}
       </div>
 
       <div className="space-y-3.5 min-h-[260px]">
@@ -774,6 +957,9 @@ function KanbanColumn({ title, dotClass, tasks, projectKey, onAdd, onEdit, onMov
             key={t.id}
             task={t}
             projectKey={projectKey}
+            searchQuery={searchQuery}
+            isHighlighted={highlightedTaskId === t.id}
+            cardRef={(el) => { taskRefs.current[t.id] = el; }}
             onEdit={onEdit}
             onMoveLeft={onMoveLeft ? () => onMoveLeft(t) : null}
             onMoveRight={onMoveRight ? () => onMoveRight(t) : null}
@@ -782,41 +968,55 @@ function KanbanColumn({ title, dotClass, tasks, projectKey, onAdd, onEdit, onMov
         ))}
       </div>
 
-      <button
-        type="button"
-        onClick={onAdd}
-        className="w-full py-2.5 bg-white hover:bg-slate-50 border border-dashed border-slate-300 rounded-2xl text-xs font-bold text-slate-600 flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
-      >
-        <FiPlus className="w-3.5 h-3.5" />
-        <span>Add Task</span>
-      </button>
+      {onAdd && (
+        <button
+          type="button"
+          onClick={onAdd}
+          className="w-full py-2.5 bg-white hover:bg-slate-50 border border-dashed border-slate-300 rounded-2xl text-xs font-bold text-slate-600 flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
+        >
+          <FiPlus className="w-3.5 h-3.5" />
+          <span>Add Task</span>
+        </button>
+      )}
     </div>
   );
 }
 
-function TaskCardItem({ task, projectKey, onEdit, onMoveLeft, onMoveRight, getInitials }) {
+function TaskCardItem({ task, projectKey, searchQuery, isHighlighted, cardRef, onEdit, onMoveLeft, onMoveRight, getInitials }) {
   const completionPercentage = task.status === 'done' ? 100 : task.status === 'in_progress' ? 65 : 0;
   const deadlineBadge = getDeadlineBadge(task.deadline, task.status);
 
   return (
     <div
+      ref={cardRef}
       onClick={() => onEdit(task)}
-      className="bg-white border border-slate-200/80 hover:border-blue-400 p-5 rounded-2xl shadow-[0_2px_12px_rgba(0,0,0,0.03)] hover:shadow-md cursor-pointer transition-all space-y-3 group"
+      className={`p-5 rounded-2xl border cursor-pointer transition-all space-y-3 group ${
+        isHighlighted
+          ? 'bg-blue-50/40 border-blue-500 ring-2 ring-blue-500/30 shadow-lg'
+          : 'bg-white border-slate-200/80 hover:border-blue-400 shadow-[0_2px_12px_rgba(0,0,0,0.03)] hover:shadow-md'
+      }`}
     >
       {/* Priority Badge & Issue Key */}
       <div className="flex justify-between items-center">
-        <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-extrabold capitalize border ${getPriorityStyle(task.priority)}`}>
-          {task.priority}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-extrabold capitalize border ${getPriorityStyle(task.priority)}`}>
+            {task.priority}
+          </span>
+          {isHighlighted && (
+            <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[9px] font-bold">
+              Found
+            </span>
+          )}
+        </div>
         <span className="text-[10px] font-bold text-slate-400">
-          {projectKey}-{task.id}
+          <HighlightText text={`${projectKey}-${task.id}`} query={searchQuery} />
         </span>
       </div>
 
       {/* Title & Description */}
       <div>
         <h4 className="text-xs font-bold text-slate-900 group-hover:text-blue-600 transition line-clamp-1">
-          {task.title}
+          <HighlightText text={task.title} query={searchQuery} />
         </h4>
         <p className="text-[11px] text-slate-400 mt-1 line-clamp-2 leading-relaxed">
           {task.description || 'No description provided.'}

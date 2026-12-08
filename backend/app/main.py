@@ -1,7 +1,8 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
-from app.database.session import Base, engine
+from app.database.session import Base, engine, SessionLocal
+from app.auth.security import get_password_hash
 from app.auth.router import router as auth_router
 from app.routers.users import router as users_router
 from app.routers.projects import router as projects_router
@@ -100,6 +101,27 @@ try:
         else:
             conn.execute(text("ALTER TABLE projects ADD COLUMN updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"))
         conn.commit()
+except Exception:
+    pass
+
+# Auto-seed default accounts if missing (ensures login works on fresh cloud/local DBs)
+try:
+    with SessionLocal() as _seed_db:
+        _default_users = [
+            {"email": "admin@mini-jira.com", "full_name": "System Admin", "role": "admin"},
+            {"email": "manager@mini-jira.com", "full_name": "Bob Manager", "role": "manager"},
+            {"email": "dev@mini-jira.com", "full_name": "Alice Developer", "role": "developer"},
+        ]
+        for _u in _default_users:
+            if not _seed_db.query(User).filter(User.email == _u["email"]).first():
+                _seed_db.add(User(
+                    email=_u["email"],
+                    hashed_password=get_password_hash("password123"),
+                    full_name=_u["full_name"],
+                    role=_u["role"],
+                    is_active=True,
+                ))
+        _seed_db.commit()
 except Exception:
     pass
 
