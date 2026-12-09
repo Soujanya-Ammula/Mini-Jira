@@ -12,8 +12,10 @@ import {
   FiTrash2,
   FiAlertCircle,
   FiSearch,
+  FiMail,
+  FiSend,
 } from 'react-icons/fi';
-import { tasksService, projectsService, usersService, authService } from '../services/api';
+import { tasksService, projectsService, usersService, authService, alertsService } from '../services/api';
 import HighlightText from '../components/HighlightText';
 
 const PRIORITY_WEIGHT = { high: 0, medium: 1, low: 2 };
@@ -47,6 +49,14 @@ export default function Tasks() {
   const [formDeadline, setFormDeadline] = useState('');
   const [formError, setFormError] = useState('');
   const [formSubmitting, setFormSubmitting] = useState(false);
+
+  // 24h Deadline Alert Mail State (Managers / Admins)
+  const [alertsModalOpen, setAlertsModalOpen] = useState(false);
+  const [alertsTab, setAlertsTab] = useState('due'); // 'due' | 'history'
+  const [dueSoonTasks, setDueSoonTasks] = useState([]);
+  const [alertHistory, setAlertHistory] = useState([]);
+  const [alertBusyId, setAlertBusyId] = useState(null);
+  const [alertBanner, setAlertBanner] = useState('');
 
   const projectParam = searchParams.get('project');
   const highlightParam = searchParams.get('highlight');
@@ -103,6 +113,11 @@ export default function Tasks() {
       const roster = await usersService.getAll().catch(() => []);
       setUsers(roster);
 
+      if (me?.role === 'admin' || me?.role === 'manager') {
+        const dueList = await alertsService.getDueSoon().catch(() => []);
+        setDueSoonTasks(dueList);
+      }
+
       if (projs.length > 0) {
         const initialProj =
           (projectParam && projs.find((p) => String(p.id) === String(projectParam))) ||
@@ -142,6 +157,53 @@ export default function Tasks() {
   const isManagerOrAdmin = currentUser?.role === 'admin' || currentUser?.role === 'manager';
   const isManager = currentUser?.role === 'manager';
 
+  const loadAlertsData = async () => {
+    try {
+      const [dueList, historyList] = await Promise.all([
+        alertsService.getDueSoon(),
+        alertsService.getHistory(),
+      ]);
+      setDueSoonTasks(dueList);
+      setAlertHistory(historyList);
+    } catch (err) {
+      setError(err.message || 'Failed to load deadline alerts');
+    }
+  };
+
+  const handleOpenAlertsModal = async () => {
+    setAlertBanner('');
+    setAlertsModalOpen(true);
+    await loadAlertsData();
+  };
+
+  const handleSendSingleAlert = async (taskId) => {
+    setAlertBusyId(taskId);
+    setAlertBanner('');
+    try {
+      const res = await alertsService.sendForTask(taskId);
+      setAlertBanner(res.message || 'Deadline alert email sent.');
+      await loadAlertsData();
+    } catch (err) {
+      setAlertBanner(err.message || 'Failed to send alert email.');
+    } finally {
+      setAlertBusyId(null);
+    }
+  };
+
+  const handleSendAllAlerts = async () => {
+    setAlertBusyId('all');
+    setAlertBanner('');
+    try {
+      const res = await alertsService.sendAllDueSoon();
+      setAlertBanner(res.detail || 'Batch deadline alerts processed.');
+      await loadAlertsData();
+    } catch (err) {
+      setAlertBanner(err.message || 'Failed to send batch alerts.');
+    } finally {
+      setAlertBusyId(null);
+    }
+  };
+
   const handleOpenAddModal = (defaultStatus = 'todo') => {
     if (!selectedProjectId) return;
     setEditingTask(null);
@@ -179,9 +241,13 @@ export default function Tasks() {
         title: formTitle,
         description: formDescription,
         project_id: parseInt(formProjectId, 10),
-        assignee_id: formAssigneeId ? parseInt(formAssigneeId, 10) : editingTask ? 0 : null,
         priority: formPriority,
       };
+
+      // Only managers and admins can assign/reassign tasks to specific developers
+      if (isManagerOrAdmin) {
+        payload.assignee_id = formAssigneeId ? parseInt(formAssigneeId, 10) : editingTask ? 0 : null;
+      }
 
       // Managers always create tasks in 'todo' and cannot change status on edit
       if (!editingTask) {
@@ -364,6 +430,23 @@ export default function Tasks() {
               <option value="medium">Medium</option>
               <option value="low">Low</option>
             </select>
+
+            {isManagerOrAdmin && (
+              <button
+                type="button"
+                onClick={handleOpenAlertsModal}
+                className="flex items-center gap-2 px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold rounded-xl transition cursor-pointer"
+                title="Send 24-hour deadline reminder emails to developers"
+              >
+                <FiMail className="w-3.5 h-3.5" />
+                <span>24h Alerts</span>
+                {dueSoonTasks.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-extrabold tabular-nums">
+                    {dueSoonTasks.length}
+                  </span>
+                )}
+              </button>
+            )}
 
             <button
               type="button"
@@ -680,6 +763,7 @@ export default function Tasks() {
             taskRefs={taskRefs}
             onAdd={() => handleOpenAddModal('todo')}
             onEdit={handleOpenEditModal}
+            onSendAlert={isManagerOrAdmin ? handleSendSingleAlert : null}
             onMoveRight={isManager ? null : (t) => handleMoveStatus(t, 'in_progress')}
             getInitials={getInitials}
           />
@@ -695,6 +779,7 @@ export default function Tasks() {
             taskRefs={taskRefs}
             onAdd={isManager ? null : () => handleOpenAddModal('in_progress')}
             onEdit={handleOpenEditModal}
+            onSendAlert={isManagerOrAdmin ? handleSendSingleAlert : null}
             onMoveLeft={isManager ? null : (t) => handleMoveStatus(t, 'todo')}
             onMoveRight={isManager ? null : (t) => handleMoveStatus(t, 'done')}
             getInitials={getInitials}
@@ -714,6 +799,147 @@ export default function Tasks() {
             onMoveLeft={isManager ? null : (t) => handleMoveStatus(t, 'in_progress')}
             getInitials={getInitials}
           />
+        </div>
+      )}
+
+      {/* 24-Hour Deadline Alert Mail Modal */}
+      {alertsModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-2xl bg-white rounded-3xl border border-slate-200 shadow-2xl p-6 md:p-7 relative space-y-5 max-h-[85vh] flex flex-col">
+            <button
+              type="button"
+              onClick={() => setAlertsModalOpen(false)}
+              className="absolute top-5 right-5 p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+            >
+              <FiX className="w-5 h-5" />
+            </button>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pr-8">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <FiMail className="w-4 h-4 text-amber-600" />
+                  <span>24-Hour Deadline Alert Mail</span>
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Send submission reminders to developers whose task deadlines are within 24 hours.
+                </p>
+              </div>
+              {dueSoonTasks.length > 0 && alertsTab === 'due' && (
+                <button
+                  type="button"
+                  onClick={handleSendAllAlerts}
+                  disabled={alertBusyId === 'all'}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  <FiSend className="w-3.5 h-3.5" />
+                  <span>{alertBusyId === 'all' ? 'Sending...' : 'Send All Pending'}</span>
+                </button>
+              )}
+            </div>
+
+            {alertBanner && (
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-blue-700 text-xs font-medium">
+                {alertBanner}
+              </div>
+            )}
+
+            <div className="flex items-center gap-4 border-b border-slate-200 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setAlertsTab('due')}
+                className={`pb-2.5 border-b-2 transition cursor-pointer ${
+                  alertsTab === 'due'
+                    ? 'border-blue-600 text-slate-900'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Due Within 24h ({dueSoonTasks.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAlertsTab('history')}
+                className={`pb-2.5 border-b-2 transition cursor-pointer ${
+                  alertsTab === 'history'
+                    ? 'border-blue-600 text-slate-900'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Sent History ({alertHistory.length})
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+              {alertsTab === 'due' ? (
+                dueSoonTasks.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-500">
+                    No incomplete assigned tasks are due within the next 24 hours.
+                  </div>
+                ) : (
+                  dueSoonTasks.map((item) => (
+                    <div key={item.task_id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[11px] font-bold text-slate-400">{item.issue_key}</span>
+                          <span className="text-xs font-bold text-slate-900 truncate">{item.title}</span>
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${item.is_overdue ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
+                            {item.is_overdue
+                              ? `Overdue (${Math.abs(item.hours_remaining)}h ago)`
+                              : `${item.hours_remaining}h left`}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          Developer: <strong className="text-slate-700">{item.assignee_name}</strong> ({item.assignee_email})
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSendSingleAlert(item.task_id)}
+                        disabled={alertBusyId === item.task_id}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl transition cursor-pointer disabled:opacity-50 shrink-0"
+                      >
+                        <FiSend className="w-3 h-3" />
+                        <span>
+                          {alertBusyId === item.task_id
+                            ? 'Sending...'
+                            : item.alert_sent_recently
+                              ? 'Resend Alert'
+                              : 'Send Alert Mail'}
+                        </span>
+                      </button>
+                    </div>
+                  ))
+                )
+              ) : alertHistory.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-500">
+                  No deadline alert emails have been sent yet.
+                </div>
+              ) : (
+                alertHistory.map((log) => (
+                  <div key={log.id} className="py-3.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-900 truncate">{log.subject}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        To: <strong className="text-slate-700">{log.recipient_name}</strong> ({log.recipient_email}) · By {log.sent_by_name} ·{' '}
+                        {new Date(log.created_at).toLocaleString()}
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 border ${
+                        log.delivery_status === 'sent_smtp'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : log.delivery_status === 'failed'
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-blue-50 text-blue-700 border-blue-200'
+                      }`}
+                    >
+                      {log.delivery_status === 'sent_smtp' ? 'SMTP Sent' : log.delivery_status === 'failed' ? 'Failed' : 'Logged'}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -808,15 +1034,19 @@ export default function Tasks() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Assignee
+                    Assign Developer {!isManagerOrAdmin && <span className="text-[10px] font-normal text-slate-400">(Managers only)</span>}
                   </label>
                   <select
                     value={formAssigneeId}
                     onChange={(e) => setFormAssigneeId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold outline-none bg-white"
+                    disabled={!isManagerOrAdmin}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold outline-none bg-white disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed"
                   >
                     <option value="">Unassigned</option>
-                    {users.map((u) => (
+                    {(users.filter((u) => u.role === 'developer').length > 0
+                      ? users.filter((u) => u.role === 'developer')
+                      : users
+                    ).map((u) => (
                       <option key={u.id} value={u.id}>
                         {u.full_name} ({u.role})
                       </option>
@@ -930,7 +1160,7 @@ function getDeadlineBadge(deadlineStr, status) {
   };
 }
 
-function KanbanColumn({ title, dotClass, tasks, projectKey, searchQuery, highlightedTaskId, taskRefs, onAdd, onEdit, onMoveLeft, onMoveRight, getInitials }) {
+function KanbanColumn({ title, dotClass, tasks, projectKey, searchQuery, highlightedTaskId, taskRefs, onAdd, onEdit, onSendAlert, onMoveLeft, onMoveRight, getInitials }) {
   return (
     <div className="space-y-4">
       <div className="flex justify-between items-center px-1">
@@ -961,6 +1191,7 @@ function KanbanColumn({ title, dotClass, tasks, projectKey, searchQuery, highlig
             isHighlighted={highlightedTaskId === t.id}
             cardRef={(el) => { taskRefs.current[t.id] = el; }}
             onEdit={onEdit}
+            onSendAlert={onSendAlert ? () => onSendAlert(t.id) : null}
             onMoveLeft={onMoveLeft ? () => onMoveLeft(t) : null}
             onMoveRight={onMoveRight ? () => onMoveRight(t) : null}
             getInitials={getInitials}
@@ -982,7 +1213,7 @@ function KanbanColumn({ title, dotClass, tasks, projectKey, searchQuery, highlig
   );
 }
 
-function TaskCardItem({ task, projectKey, searchQuery, isHighlighted, cardRef, onEdit, onMoveLeft, onMoveRight, getInitials }) {
+function TaskCardItem({ task, projectKey, searchQuery, isHighlighted, cardRef, onEdit, onSendAlert, onMoveLeft, onMoveRight, getInitials }) {
   const completionPercentage = task.status === 'done' ? 100 : task.status === 'in_progress' ? 65 : 0;
   const deadlineBadge = getDeadlineBadge(task.deadline, task.status);
 
@@ -1065,6 +1296,16 @@ function TaskCardItem({ task, projectKey, searchQuery, isHighlighted, cardRef, o
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+          {onSendAlert && task.assignee && task.deadline && task.status !== 'done' && (
+            <button
+              type="button"
+              onClick={onSendAlert}
+              className="p-1.5 hover:bg-amber-50 rounded-lg text-amber-600 hover:text-amber-700 cursor-pointer"
+              title="Send 24h Deadline Alert Email"
+            >
+              <FiMail className="w-3.5 h-3.5" />
+            </button>
+          )}
           {onMoveLeft && (
             <button
               type="button"

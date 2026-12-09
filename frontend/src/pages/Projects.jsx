@@ -394,19 +394,21 @@ export default function Projects() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {/* Clean Module Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">📁 Projects</h1>
-          <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">Workspace project scopes and ownership overview.</p>
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Projects</h1>
+          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-600 tabular-nums">
+            {projects.length}
+          </span>
         </div>
         {isManagerOrAdmin && (
           <button
             onClick={handleOpenAddModal}
-            className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-xl transition shadow-lg shadow-blue-500/10 hover:shadow-blue-500/20 cursor-pointer"
+            className="flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition shadow-xs cursor-pointer"
           >
-            <FiFolderPlus className="w-4 h-4" />
-            ➕ Create Project
+            <FiPlus className="w-4 h-4" />
+            <span>Create Project</span>
           </button>
         )}
       </div>

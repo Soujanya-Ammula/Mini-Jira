@@ -50,13 +50,18 @@ def create_task(
             detail="Linked project not found."
         )
     
-    # Verify assignee exists if provided
+    # Only managers and admins are authorized to assign tasks to developers
     if task_in.assignee_id is not None:
+        if current_user.role not in ["admin", "manager"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only managers and administrators are authorized to assign tasks to developers."
+            )
         assignee = db.query(User).filter(User.id == task_in.assignee_id).first()
         if not assignee:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Assignee user not found."
+                detail="Assignee developer not found."
             )
 
     # Only managers and admins are authorized to set deadlines
@@ -120,7 +125,12 @@ def update_task(
         task.status = new_status
     if task_in.priority is not None:
         task.priority = task_in.priority.lower()
-    if task_in.assignee_id is not None:
+    if "assignee_id" in task_in.model_fields_set and task_in.assignee_id is not None:
+        if current_user.role not in ["admin", "manager"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only managers and administrators are authorized to assign or reassign tasks."
+            )
         # 0 or negative assignee_id means unassigning task
         if task_in.assignee_id <= 0:
             task.assignee_id = None
@@ -129,7 +139,7 @@ def update_task(
             if not assignee:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Assignee user not found."
+                    detail="Assignee developer not found."
                 )
             task.assignee_id = task_in.assignee_id
 

@@ -223,6 +223,32 @@ export const performanceService = {
   },
 };
 
+export const alertsService = {
+  async getDueSoon() {
+    return authService.request('/api/alerts/due-soon');
+  },
+
+  async sendForTask(taskId, customMessage = null) {
+    return authService.request(`/api/alerts/send/${taskId}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ custom_message: customMessage }),
+    });
+  },
+
+  async sendAllDueSoon() {
+    return authService.request('/api/alerts/send-all-due-soon', {
+      method: 'POST',
+    });
+  },
+
+  async getHistory() {
+    return authService.request('/api/alerts/history');
+  },
+};
+
 export const reviewsService = {
   async getAll(projectId = null) {
     let endpoint = '/api/reviews';
