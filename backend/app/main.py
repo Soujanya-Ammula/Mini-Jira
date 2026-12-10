@@ -12,6 +12,8 @@ from app.routers.reviews import router as reviews_router
 from app.routers.organizations import router as organizations_router
 from app.routers.performance import router as performance_router
 from app.routers.alerts import router as alerts_router
+from app.routers.notifications import router as notifications_router
+from app.routers.reports import router as reports_router
 
 # Import models to ensure they are created on startup
 from app.models.user import User
@@ -21,6 +23,7 @@ from app.models.review import ProjectReview
 from app.models.organization import Organization, Workspace, WorkspaceMember
 from app.models.performance import PerformanceEvent
 from app.models.alert import DeadlineAlertLog
+from app.models.notification import Notification
 
 # Create database tables (mainly useful for development with SQLite)
 Base.metadata.create_all(bind=engine)
@@ -142,6 +145,8 @@ app.include_router(reviews_router)
 app.include_router(organizations_router)
 app.include_router(performance_router)
 app.include_router(alerts_router)
+app.include_router(notifications_router)
+app.include_router(reports_router)
 
 
 

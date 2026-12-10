@@ -9,6 +9,7 @@ from app.models.organization import Workspace
 from app.models.user import User
 from app.schemas.project import ProjectCreate, ProjectUpdate, ProjectResponse
 from app.auth.security import RoleChecker, get_current_user
+from app.routers.notifications import create_notification
 
 router = APIRouter(prefix="/api/projects", tags=["Projects Management"])
 
@@ -103,6 +104,22 @@ def create_project(
     db.add(project)
     db.commit()
     db.refresh(project)
+
+    # Notify active team members about new project creation
+    active_users = db.query(User).filter(User.is_active == True, User.id != current_user.id).all()
+    for u in active_users:
+        create_notification(
+            db=db,
+            user_id=u.id,
+            notif_type="project_activity",
+            title=f"New project created: {project.key}",
+            message=f'{current_user.full_name} created project "{project.name}" ({project.category}).',
+            link=f"/projects?highlight={project.id}",
+            actor_id=current_user.id,
+        )
+    if active_users:
+        db.commit()
+
     return project
 
 @router.put("/{project_id}", response_model=ProjectResponse)

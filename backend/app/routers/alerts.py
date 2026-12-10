@@ -12,6 +12,7 @@ from app.models.task import Task
 from app.models.user import User
 from app.models.alert import DeadlineAlertLog
 from app.auth.security import RoleChecker
+from app.routers.notifications import create_notification
 
 router = APIRouter(prefix="/api/alerts", tags=["Deadline Alert Emails"])
 
@@ -88,6 +89,15 @@ def _send_and_log_alert(db: Session, task: Task, sender: User, custom_message: O
         delivery_status=delivery_status,
     )
     db.add(log)
+    create_notification(
+        db=db,
+        user_id=dev.id,
+        notif_type="deadline_approaching",
+        title=f"24h Deadline Alert: {project_key}-{task.id}",
+        message=f'{sender.full_name} sent a deadline reminder for "{task.title}" (due {deadline_str}).',
+        link=f"/tasks?project={task.project_id}&highlight={task.id}",
+        actor_id=sender.id,
+    )
     db.commit()
     db.refresh(log)
     return log

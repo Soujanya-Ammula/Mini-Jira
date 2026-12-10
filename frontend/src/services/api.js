@@ -174,6 +174,14 @@ export const tasksService = {
     return authService.request(endpoint);
   },
 
+  async getMyTasks(status = null, projectId = null) {
+    const params = new URLSearchParams();
+    if (status && status !== 'all') params.append('status_filter', status);
+    if (projectId) params.append('project_id', projectId);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return authService.request(`/api/tasks/my${qs}`);
+  },
+
   async create(taskData) {
     return authService.request('/api/tasks', {
       method: 'POST',
@@ -246,6 +254,43 @@ export const alertsService = {
 
   async getHistory() {
     return authService.request('/api/alerts/history');
+  },
+};
+
+export const notificationsService = {
+  async getAll(status = 'all', type = 'all') {
+    const params = new URLSearchParams();
+    if (status && status !== 'all') params.append('status', status);
+    if (type && type !== 'all') params.append('type', type);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return authService.request(`/api/notifications${qs}`);
+  },
+
+  async setRead(id, isRead) {
+    return authService.request(`/api/notifications/${id}/read`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_read: isRead }),
+    });
+  },
+
+  async markAllRead() {
+    return authService.request('/api/notifications/mark-all-read', {
+      method: 'POST',
+    });
+  },
+
+  async delete(id) {
+    return authService.request(`/api/notifications/${id}`, {
+      method: 'DELETE',
+    });
+  },
+};
+
+export const reportsService = {
+  async getAnalytics(projectId = null) {
+    const qs = projectId ? `?project_id=${projectId}` : '';
+    return authService.request(`/api/reports/analytics${qs}`);
   },
 };
 

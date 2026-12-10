@@ -7,6 +7,9 @@ import NotFound from '../pages/NotFound';
 import Users from '../pages/Users';
 import Projects from '../pages/Projects';
 import Tasks from '../pages/Tasks';
+import MyTasks from '../pages/MyTasks';
+import Notifications from '../pages/Notifications';
+import Reports from '../pages/Reports';
 import DashboardLayout from '../layouts/DashboardLayout';
 import { authService } from '../services/api';
 
@@ -32,6 +35,9 @@ export default function AppRoutes() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/projects" element={<Projects />} />
             <Route path="/tasks" element={<Tasks />} />
+            <Route path="/my-tasks" element={<MyTasks />} />
+            <Route path="/notifications" element={<Notifications />} />
+            <Route path="/reports" element={<Reports />} />
             <Route path="/users" element={<Users />} />
           </Route>
         </Route>

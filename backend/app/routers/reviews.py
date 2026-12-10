@@ -8,6 +8,7 @@ from app.models.project import Project
 from app.models.user import User
 from app.schemas.review import ReviewCreate, ReviewUpdate, ReviewResponse
 from app.auth.security import RoleChecker, get_current_user
+from app.routers.notifications import create_notification
 
 router = APIRouter(prefix="/api/reviews", tags=["Project Reviews"])
 
@@ -77,6 +78,20 @@ def create_review(
     db.add(review)
     db.commit()
     db.refresh(review)
+
+    # Notify assigned reviewer about new project review
+    if review.reviewer_id and review.reviewer_id != current_user.id:
+        create_notification(
+            db=db,
+            user_id=review.reviewer_id,
+            notif_type="project_activity",
+            title=f"Project review scheduled: {project.key}",
+            message=f'{current_user.full_name} scheduled "{review.title}" for project "{project.name}".',
+            link=f"/projects?highlight={project.id}",
+            actor_id=current_user.id,
+            commit=True,
+        )
+
     return review
 
 @router.put("/{review_id}", response_model=ReviewResponse)

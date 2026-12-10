@@ -15,8 +15,10 @@ import {
   FiAlertCircle,
   FiBriefcase,
   FiLayers,
+  FiBarChart2,
+  FiUserCheck,
 } from 'react-icons/fi';
-import { authService, organizationsService, projectsService, tasksService } from '../services/api';
+import { authService, organizationsService, projectsService, notificationsService } from '../services/api';
 
 export default function DashboardLayout() {
   const navigate = useNavigate();
@@ -26,13 +28,13 @@ export default function DashboardLayout() {
   const [currentOrg, setCurrentOrg] = useState(null);
   const [currentWorkspace, setCurrentWorkspace] = useState(null);
   const [sidebarProjects, setSidebarProjects] = useState([]);
-  const [allTasks, setAllTasks] = useState([]);
+  const [notifItems, setNotifItems] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   // Menus & popovers
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [notifsRead, setNotifsRead] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
   // Create Org / Workspace Modals
@@ -51,16 +53,17 @@ export default function DashboardLayout() {
         const userData = await authService.getMe();
         if (active) setUser(userData);
 
-        const [orgs, projs, tasks] = await Promise.all([
+        const [orgs, projs, notifData] = await Promise.all([
           organizationsService.getOrganizations().catch(() => []),
           projectsService.getAll().catch(() => []),
-          tasksService.getAll().catch(() => []),
+          notificationsService.getAll('all', 'all').catch(() => ({ items: [], unread_count: 0 })),
         ]);
 
         if (!active) return;
 
         setSidebarProjects(projs || []);
-        setAllTasks(tasks || []);
+        setNotifItems((notifData?.items || []).slice(0, 8));
+        setUnreadCount(notifData?.unread_count || 0);
 
         if (orgs && orgs.length > 0) {
           setOrganizations(orgs);
@@ -169,32 +172,34 @@ export default function DashboardLayout() {
     { name: 'Dashboard', path: '/', icon: <FiHome className="w-4 h-4" /> },
     { name: 'Projects', path: '/projects', icon: <FiFolder className="w-4 h-4" /> },
     { name: 'Issues & Tasks', path: '/tasks', icon: <FiCheckSquare className="w-4 h-4" /> },
+    { name: 'My Tasks', path: '/my-tasks', icon: <FiUserCheck className="w-4 h-4" /> },
+    { name: 'Reports & Analytics', path: '/reports', icon: <FiBarChart2 className="w-4 h-4" /> },
+    { name: 'Notifications', path: '/notifications', icon: <FiBell className="w-4 h-4" />, badge: unreadCount },
     ...(user?.role === 'admin' || user?.role === 'manager'
       ? [{ name: 'Team & Roles', path: '/users', icon: <FiUsers className="w-4 h-4" /> }]
       : []),
   ];
 
-  // Live notifications from tasks with overdue or upcoming deadlines
-  const now = new Date();
-  const notifications = allTasks
-    .filter((t) => t.status !== 'done' && t.deadline)
-    .map((t) => {
-      const d = new Date(t.deadline);
-      d.setHours(23, 59, 59, 999);
-      const diffHrs = (d - now) / (1000 * 60 * 60);
-      const isOverdue = d < now;
-      const isDueSoon = !isOverdue && diffHrs <= 72;
-      if (!isOverdue && !isDueSoon) return null;
-      return {
-        id: t.id,
-        project_id: t.project_id,
-        title: t.title,
-        isOverdue,
-        dateText: new Date(t.deadline).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-      };
-    })
-    .filter(Boolean)
-    .slice(0, 8);
+  const refreshNotifications = async () => {
+    try {
+      const notifData = await notificationsService.getAll('all', 'all');
+      setNotifItems((notifData?.items || []).slice(0, 8));
+      setUnreadCount(notifData?.unread_count || 0);
+    } catch {
+      // ignore transient errors
+    }
+  };
+
+  const handleMarkAllHeaderRead = async () => {
+    await notificationsService.markAllRead().catch(() => {});
+    await refreshNotifications();
+  };
+
+  const handleToggleHeaderNotif = async (e, notif) => {
+    e.stopPropagation();
+    await notificationsService.setRead(notif.id, !notif.is_read).catch(() => {});
+    await refreshNotifications();
+  };
 
   const renderSidebarContent = () => (
     <>
@@ -323,14 +328,25 @@ export default function DashboardLayout() {
                   key={item.name}
                   to={item.path}
                   onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition text-xs font-medium ${
+                  className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl transition text-xs font-medium ${
                     isActive
                       ? 'bg-blue-600 text-white font-bold shadow-lg shadow-blue-600/30'
                       : 'text-slate-400 hover:bg-white/5 hover:text-white'
                   }`}
                 >
-                  {item.icon}
-                  <span>{item.name}</span>
+                  <span className="flex items-center gap-3">
+                    {item.icon}
+                    <span>{item.name}</span>
+                  </span>
+                  {item.badge > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                        isActive ? 'bg-white/20 text-white' : 'bg-blue-600 text-white'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
                 </Link>
               );
             })}
@@ -443,26 +459,32 @@ export default function DashboardLayout() {
               <button
                 type="button"
                 onClick={() => {
-                  setNotifOpen((prev) => !prev);
+                  const nextOpen = !notifOpen;
+                  setNotifOpen(nextOpen);
                   setProfileOpen(false);
+                  if (nextOpen) refreshNotifications();
                 }}
                 className="relative p-2 rounded-xl text-slate-500 hover:bg-slate-100 transition cursor-pointer"
                 title="Notifications"
               >
                 <FiBell className="w-4 h-4" />
-                {!notifsRead && notifications.length > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full"></span>
+                {unreadCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center tabular-nums">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
                 )}
               </button>
 
               {notifOpen && (
                 <div className="absolute right-0 top-11 w-80 bg-white rounded-2xl border border-slate-200 shadow-xl z-50 overflow-hidden">
                   <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900">Deadline Alerts</span>
-                    {notifications.length > 0 && (
+                    <span className="text-xs font-bold text-slate-900">
+                      Notifications {unreadCount > 0 ? `(${unreadCount})` : ''}
+                    </span>
+                    {unreadCount > 0 && (
                       <button
                         type="button"
-                        onClick={() => setNotifsRead(true)}
+                        onClick={handleMarkAllHeaderRead}
                         className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
                       >
                         Mark all read
@@ -470,35 +492,52 @@ export default function DashboardLayout() {
                     )}
                   </div>
                   <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
-                    {notifications.length === 0 ? (
+                    {notifItems.length === 0 ? (
                       <div className="p-5 text-center text-xs text-slate-400">
-                        All caught up. No overdue or urgent deadlines.
+                        You&apos;re all caught up.
                       </div>
                     ) : (
-                      notifications.map((n) => (
-                        <button
+                      notifItems.map((n) => (
+                        <div
                           key={n.id}
-                          type="button"
-                          onClick={() => {
+                          onClick={async () => {
+                            if (!n.is_read) {
+                              await notificationsService.setRead(n.id, true).catch(() => {});
+                              await refreshNotifications();
+                            }
                             setNotifOpen(false);
-                            navigate(`/tasks?project=${n.project_id}`);
+                            navigate(n.link || '/notifications');
                           }}
-                          className="w-full text-left px-4 py-3 hover:bg-slate-50 flex items-start gap-2.5 text-xs cursor-pointer"
+                          className={`px-4 py-3 hover:bg-slate-50 flex items-start justify-between gap-2 text-xs cursor-pointer ${
+                            n.is_read ? 'bg-white' : 'bg-blue-50/35'
+                          }`}
                         >
-                          {n.isOverdue ? (
-                            <FiAlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                          ) : (
-                            <FiClock className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                          )}
                           <div className="min-w-0">
-                            <div className="font-semibold text-slate-800 truncate">{n.title}</div>
-                            <div className={`text-[11px] ${n.isOverdue ? 'text-rose-600 font-medium' : 'text-amber-600'}`}>
-                              {n.isOverdue ? `Overdue · ${n.dateText}` : `Due soon · ${n.dateText}`}
+                            <div className="font-semibold text-slate-800 truncate flex items-center gap-1.5">
+                              {!n.is_read && <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0"></span>}
+                              <span className="truncate">{n.title}</span>
                             </div>
+                            <div className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">{n.message}</div>
                           </div>
-                        </button>
+                          <button
+                            type="button"
+                            onClick={(e) => handleToggleHeaderNotif(e, n)}
+                            className="text-[10px] font-semibold text-blue-600 hover:underline shrink-0 cursor-pointer"
+                          >
+                            {n.is_read ? 'Unread' : 'Read'}
+                          </button>
+                        </div>
                       ))
                     )}
+                  </div>
+                  <div className="px-4 py-2.5 border-t border-slate-100 bg-slate-50/70 text-center">
+                    <Link
+                      to="/notifications"
+                      onClick={() => setNotifOpen(false)}
+                      className="text-xs font-semibold text-blue-600 hover:underline"
+                    >
+                      View all notifications
+                    </Link>
                   </div>
                 </div>
               )}
